@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nifty Analyst</title>
+<style>
+  :root { --bg:#0e1116; --panel:#151a21; --line:#232a33; --text:#d6dbe1; --mute:#7d8794;
+          --up:#26a269; --dn:#e5534b; --acc:#d4a72c; --blue:#4c8dff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif; }
+  .bar { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; gap:18px; align-items:baseline;
+         padding:8px 14px; background:#0b0e12; border-bottom:1px solid var(--line); }
+  .bar b { font-size:15px; font-variant-numeric:tabular-nums; }
+  .k { color:var(--mute); font-size:11px; margin-right:4px; text-transform:uppercase; letter-spacing:.04em; }
+  main { max-width:1180px; margin:0 auto; padding:10px 14px 40px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:6px; margin:10px 0; padding:10px 12px; }
+  h2 { margin:0 0 8px; font-size:12px; font-weight:600; color:var(--mute); text-transform:uppercase; letter-spacing:.06em;
+       display:flex; gap:10px; align-items:center; }
+  h2 .sp { flex:1; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:3px 6px; text-align:right; white-space:nowrap; }
+  th { color:var(--mute); font-weight:500; font-size:11px; border-bottom:1px solid var(--line); }
+  .chain td { border-bottom:1px solid #1a2028; position:relative; }
+  .chain td.strike { text-align:center; font-weight:600; background:#10141a; }
+  .chain tr.atm td.strike { color:var(--acc); }
+  .chain tr.atm td { border-top:1px solid var(--acc); border-bottom:1px solid var(--acc); }
+  .chain td.itm { background:rgba(212,167,44,.06); }
+  .oib { position:absolute; top:3px; bottom:3px; opacity:.18; }
+  .up { color:var(--up); } .dn { color:var(--dn); } .mute { color:var(--mute); }
+  .tabs button, .btn { background:#1c232c; color:var(--text); border:1px solid var(--line); border-radius:4px;
+         padding:2px 9px; cursor:pointer; font:inherit; }
+  .tabs button.on { border-color:var(--acc); color:var(--acc); }
+  canvas { width:100%; display:block; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width:760px) { .grid2 { grid-template-columns:1fr; } }
+  .kv td:first-child { text-align:left; color:var(--mute); }
+  .tpo { font:12px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace; max-height:420px; overflow:auto; }
+  .tpo div { display:flex; gap:10px; white-space:pre; }
+  .tpo .px { width:62px; text-align:right; color:var(--mute); }
+  .tpo .va { background:rgba(76,141,255,.10); }
+  .tpo .poc { background:rgba(212,167,44,.22); }
+  .tpo .cur .px { color:var(--text); font-weight:700; }
+  .vp { max-height:420px; overflow:auto; font:12px ui-monospace,Menlo,monospace; }
+  .vp div { display:flex; align-items:center; gap:8px; height:14px; }
+  .vp .px { width:62px; text-align:right; color:var(--mute); flex:none; }
+  .vp .b { height:10px; background:#3a4553; border-radius:1px; }
+  .vp .va .b { background:#4c8dff88; } .vp .poc .b { background:var(--acc); }
+  .vp .cur .px { color:var(--text); font-weight:700; }
+  .sig { border:1px solid var(--line); border-left:3px solid var(--up); border-radius:5px; padding:8px 10px; margin:8px 0; }
+  .sig.SHORT { border-left-color:var(--dn); }
+  .sig .hd { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+  .sig .hd b { font-size:14px; }
+  .sig ul { margin:4px 0 6px 16px; padding:0; color:var(--mute); }
+  .sig table td, .sig table th { text-align:center; }
+  .warn { color:var(--acc); }
+  input { background:#0e1116; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:2px 6px; width:100px; font:inherit; }
+  .tag { padding:1px 6px; border-radius:3px; background:#1c232c; font-size:11px; }
+  .status.live { color:var(--up); } .status.err { color:var(--dn); }
+  .note { color:var(--mute); font-size:11px; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <span><span class="k">Nifty</span><b id="spot">—</b> <span id="spotchg"></span></span>
+  <span><span class="k" id="futsym">Fut</span><b id="fut">—</b> <span id="futchg"></span></span>
+  <span><span class="k">Basis</span><span id="basis">—</span></span>
+  <span><span class="k">Expiry</span><span id="expiry">—</span></span>
+  <span><span class="k">PCR</span><span id="pcr">—</span></span>
+  <span><span class="k">Max pain</span><span id="maxpain">—</span></span>
+  <span style="flex:1"></span>
+  <span id="clock" class="mute"></span>
+  <span class="status" id="status">connecting…</span>
+  <a id="login" class="btn" href="/login" style="display:none;text-decoration:none">Login to Kite</a>
+</div>
+<main>
+  <section>
+    <h2>1 · Option chain <span class="sp"></span><span class="note" id="oinote"></span></h2>
+    <table class="chain">
+      <thead><tr>
+        <th>OI</th><th>OI chg</th><th>Volume</th><th>IV</th><th>Δ</th><th>Chg</th><th>CE LTP</th>
+        <th style="text-align:center">Strike</th>
+        <th>PE LTP</th><th>Chg</th><th>Δ</th><th>IV</th><th>Volume</th><th>OI chg</th><th>OI</th>
+      </tr></thead>
+      <tbody id="chain"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>2 · Nifty future <span class="sp"></span>
+      <span class="tabs" id="tfs">
+        <button data-tf="1">1m</button><button data-tf="3">3m</button><button data-tf="5">5m</button><button data-tf="15">15m</button>
+      </span>
+    </h2>
+    <canvas id="chart" height="380"></canvas>
+    <div class="note">Shaded = S&amp;R Power Channel (ChartPrime copy) · outlined = own S&amp;R zones · gold = POC · blue dashed = VAH/VAL · ▲▼ = signals</div>
+  </section>
+
+  <section>
+    <h2>3 · S&amp;R Power Channel</h2>
+    <div class="grid2">
+      <div>
+        <div class="mute" style="margin-bottom:4px">ChartPrime copy (built from its description)</div>
+        <table class="kv" id="cp"></table>
+      </div>
+      <div>
+        <div class="mute" style="margin-bottom:4px">Own version: pivot zones, volume-weighted power</div>
+        <table id="own"><thead><tr><th style="text-align:left">Zone</th><th>Type</th><th>Touches</th><th>Strength</th><th>Buy %</th><th>Sell %</th></tr></thead><tbody></tbody></table>
+        <div class="note" id="ownsig"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>4 · TPO (30-min periods)</h2>
+    <div class="tpo" id="tpo"></div>
+  </section>
+
+  <section>
+    <h2>5 · POC &amp; key levels</h2>
+    <table id="levels"><thead><tr><th style="text-align:left">Source</th><th>POC</th><th>VAH</th><th>VAL</th><th>Other</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>6 · Volume profile (session)</h2>
+    <div class="vp" id="vp"></div>
+  </section>
+
+  <section>
+    <h2>7 · Signals &amp; risk <span class="sp"></span>
+      <span class="k">Capital ₹</span><input id="capital" type="number" step="10000">
+      <span class="k">Risk %</span><input id="riskpct" type="number" step="0.25" style="width:70px">
+      <button class="btn" id="save">Apply</button>
+    </h2>
+    <div id="signals"><div class="mute">Waiting for a setup…</div></div>
+    <div class="note">Analysis only. Place orders yourself in Kite. Option premiums at stop and targets are estimates from delta, gamma and theta, not guarantees.</div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 2) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
+const big = v => v == null ? '—' : Math.abs(v) >= 1e7 ? (v / 1e7).toFixed(2) + 'Cr' : Math.abs(v) >= 1e5 ? (v / 1e5).toFixed(1) + 'L' : Math.round(v).toLocaleString('en-IN');
+const chg = v => v == null ? '' : `<span class="${v >= 0 ? 'up' : 'dn'}">${v >= 0 ? '+' : ''}${fmt(v)}</span>`;
+let S = null, settingsLoaded = false;
+
+async function poll() {
+  try {
+    const r = await fetch('/api/snapshot');
+    S = await r.json();
+    render();
+  } catch (e) { $('status').textContent = 'server offline'; $('status').className = 'status err'; }
+  setTimeout(poll, 1000);
+}
+
+function render() {
+  const st = $('status');
+  st.textContent = S.status; st.className = 'status ' + (S.connected ? 'live' : (/error|disconn/.test(S.status) ? 'err' : ''));
+  $('login').style.display = S.status === 'login required' ? '' : 'none';
+  document.querySelectorAll('#tfs button').forEach(b => b.classList.toggle('on', +b.dataset.tf === S.settings.timeframe));
+  if (!settingsLoaded) { $('capital').value = S.settings.capital; $('riskpct').value = S.settings.risk_pct; settingsLoaded = true; }
+  if (!S.header) return;
+  const h = S.header;
+  $('spot').textContent = fmt(h.spot); $('spotchg').innerHTML = chg(h.spot_chg);
+  $('fut').textContent = fmt(h.fut, 1); $('futchg').innerHTML = chg(h.fut_chg); $('futsym').textContent = h.fut_symbol;
+  $('basis').textContent = fmt(h.basis, 1); $('expiry').textContent = `${h.expiry} (${fmt(h.dte, 1)}d)`;
+  $('pcr').textContent = fmt(h.pcr); $('maxpain').textContent = h.max_pain ?? '—';
+  $('clock').textContent = S.clock; $('oinote').textContent = `OI chg vs ${h.oi_base} · lot ${h.lot_size}`;
+  renderChain(); renderChart(); renderSR(); renderTPO(); renderLevels(); renderVP(); renderSignals();
+}
+
+function renderChain() {
+  const rows = S.chain || [];
+  const maxOI = Math.max(1, ...rows.flatMap(r => [r.CE?.oi || 0, r.PE?.oi || 0]));
+  const leg = (o, side) => {
+    if (!o) return '<td colspan="7" class="mute" style="text-align:center">—</td>';
+    const cls = o.itm ? ' class="itm"' : '';
+    const bar = `<span class="oib" style="${side === 'CE' ? 'right' : 'left'}:0;width:${100 * o.oi / maxOI}%;background:${side === 'CE' ? 'var(--dn)' : 'var(--up)'}"></span>`;
+    const c = [`<td${cls}>${side === 'CE' ? bar : ''}${big(o.oi)}</td>`, `<td${cls}>${o.oi_chg == null ? '—' : `<span class="${o.oi_chg >= 0 ? 'up' : 'dn'}">${big(o.oi_chg)}</span>`}</td>`,
+      `<td${cls}>${big(o.volume)}</td>`, `<td${cls}>${o.iv ? (100 * o.iv).toFixed(1) : '—'}</td>`,
+      `<td${cls}>${o.delta == null ? '—' : o.delta.toFixed(2)}</td>`, `<td${cls}>${chg(o.chg)}</td>`, `<td${cls}><b>${fmt(o.ltp)}</b></td>`];
+    if (side === 'PE') { c.reverse(); c[c.length - 1] = `<td${cls}>${bar}${big(o.oi)}</td>`; }
+    return c.join('');
+  };
+  $('chain').innerHTML = rows.map(r => `<tr class="${r.atm ? 'atm' : ''}">${leg(r.CE, 'CE')}<td class="strike">${r.strike}</td>${leg(r.PE, 'PE')}</tr>`).join('');
+}
+
+function renderChart() {
+  const cv = $('chart'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = 380;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const cs = S.candles || []; if (!cs.length) return;
+  const n = Math.min(cs.length, Math.floor((W - 70) / 7)), data = cs.slice(-n);
+  let lo = Math.min(...data.map(c => c.low)), hi = Math.max(...data.map(c => c.high));
+  const pad = (hi - lo) * 0.08 || 10; lo -= pad; hi += pad;
+  const pw = W - 64, y = p => 8 + (hi - p) / (hi - lo) * (H - 28), bw = pw / n;
+  g.font = '11px system-ui'; g.textAlign = 'left';
+  // grid
+  g.strokeStyle = '#1d242d'; g.fillStyle = '#7d8794';
+  const step = niceStep((hi - lo) / 6);
+  for (let p = Math.ceil(lo / step) * step; p < hi; p += step) { g.beginPath(); g.moveTo(0, y(p)); g.lineTo(pw, y(p)); g.stroke(); g.fillText(p.toFixed(0), pw + 6, y(p) + 4); }
+  // CP zones
+  if (S.cp) {
+    g.fillStyle = 'rgba(229,83,75,.13)'; g.fillRect(0, y(S.cp.res_top), pw, y(S.cp.res_bot) - y(S.cp.res_top));
+    g.fillStyle = 'rgba(38,162,105,.13)'; g.fillRect(0, y(S.cp.sup_top), pw, y(S.cp.sup_bot) - y(S.cp.sup_top));
+    g.setLineDash([2, 4]); g.strokeStyle = '#7d8794'; line(g, y(S.cp.mid), pw); g.setLineDash([]);
+  }
+  // own zones
+  for (const z of (S.own?.zones || [])) {
+    if (z.bot > hi || z.top < lo) continue;
+    g.strokeStyle = z.kind === 'support' ? '#26a26999' : '#e5534b99'; g.lineWidth = 1;
+    g.strokeRect(0.5, y(z.top), pw - 1, Math.max(2, y(z.bot) - y(z.top)));
+  }
+  // VP levels
+  if (S.vp?.poc) { g.strokeStyle = '#d4a72c'; g.lineWidth = 1.2; line(g, y(S.vp.poc), pw); g.lineWidth = 1; }
+  g.setLineDash([5, 4]); g.strokeStyle = '#4c8dff';
+  if (S.vp?.vah) line(g, y(S.vp.vah), pw); if (S.vp?.val) line(g, y(S.vp.val), pw); g.setLineDash([]);
+  // candles
+  data.forEach((c, i) => {
+    const x = i * bw + bw / 2, up = c.close >= c.open;
+    g.strokeStyle = g.fillStyle = up ? '#26a269' : '#e5534b';
+    g.beginPath(); g.moveTo(x, y(c.high)); g.lineTo(x, y(c.low)); g.stroke();
+    const t = Math.min(y(c.open), y(c.close)), hh = Math.max(1, Math.abs(y(c.open) - y(c.close)));
+    g.fillRect(x - bw * 0.35, t, bw * 0.7, hh);
+  });
+  // signals
+  const idx = new Map(data.map((c, i) => [c.ts, i]));
+  for (const s of (S.signals || [])) {
+    const i = idx.get(s.ts); if (i == null) continue;
+    const x = i * bw + bw / 2, c = data[i];
+    g.fillStyle = s.direction === 'LONG' ? '#26a269' : '#e5534b'; g.font = '13px system-ui'; g.textAlign = 'center';
+    g.fillText(s.direction === 'LONG' ? '▲' : '▼', x, s.direction === 'LONG' ? y(c.low) + 15 : y(c.high) - 5);
+  }
+  // last price tag
+  const last = data[data.length - 1].close;
+  g.fillStyle = '#d6dbe1'; g.fillRect(pw, y(last) - 8, 64, 16); g.fillStyle = '#0e1116'; g.textAlign = 'left'; g.font = '11px system-ui';
+  g.fillText(last.toFixed(1), pw + 6, y(last) + 4);
+}
+function line(g, yy, w) { g.beginPath(); g.moveTo(0, yy); g.lineTo(w, yy); g.stroke(); }
+function niceStep(r) { const p = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= r) || r; }
+
+function renderSR() {
+  const cp = S.cp;
+  $('cp').innerHTML = cp ? [
+    ['Resistance zone', `${fmt(cp.res_bot, 1)} – ${fmt(cp.res_top, 1)}`],
+    ['Mid line', fmt(cp.mid, 1)],
+    ['Support zone', `${fmt(cp.sup_bot, 1)} – ${fmt(cp.sup_top, 1)}`],
+    ['Buy power (bullish candles)', `<span class="up">${cp.buy_power}</span>`],
+    ['Sell power (bearish candles)', `<span class="dn">${cp.sell_power}</span>`],
+    ['Last signal', cp.signal ? `<span class="tag">${cp.signal.replace('_', ' ')}</span>` : '—'],
+  ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') : '<tr><td>Not enough bars yet</td></tr>';
+  const zs = S.own?.zones || [];
+  $('own').querySelector('tbody').innerHTML = zs.map(z => `<tr><td style="text-align:left">${fmt(z.bot, 0)} – ${fmt(z.top, 0)}</td>
+    <td class="${z.kind === 'support' ? 'up' : 'dn'}">${z.kind}</td><td>${z.touches}</td><td>${z.strength.toFixed(0)}</td>
+    <td class="up">${z.buy_power.toFixed(0)}</td><td class="dn">${z.sell_power.toFixed(0)}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">No zones yet</td></tr>';
+  $('ownsig').textContent = S.own?.signal ? 'Last signal: ' + S.own.signal.replace('_', ' ') : '';
+}
+
+function renderTPO() {
+  const t = S.tpo; if (!t?.rows?.length) { $('tpo').innerHTML = '<span class="mute">Waiting for session data…</span>'; return; }
+  const cur = S.header.fut, bin = Math.abs(t.rows[0][0] - (t.rows[1]?.[0] ?? t.rows[0][0] - 5)) || 5;
+  $('tpo').innerHTML = t.rows.map(([p, s]) => {
+    const cls = [p === t.poc ? 'poc' : (p <= t.vah && p >= t.val ? 'va' : ''), cur >= p && cur < p + bin ? 'cur' : ''].join(' ');
+    const tags = [p === t.poc ? 'POC' : '', p === t.vah ? 'VAH' : '', p === t.val ? 'VAL' : '',
+      t.single_prints.includes(p) ? 'single' : ''].filter(Boolean).join(' ');
+    return `<div class="${cls}"><span class="px">${p.toFixed(0)}</span><span>${s.padEnd(14)}</span><span class="mute">${tags}</span></div>`;
+  }).join('') + `<div class="mute" style="margin-top:6px">IB ${fmt(t.ib_low, 1)} – ${fmt(t.ib_high, 1)} · open ${fmt(t.open_price, 1)}</div>`;
+  const el = $('tpo').querySelector('.cur'); if (el && !$('tpo').dataset.scrolled) { el.scrollIntoView({block: 'center'}); $('tpo').dataset.scrolled = 1; window.scrollTo(0, 0); }
+}
+
+function renderLevels() {
+  const v = S.vp || {}, t = S.tpo || {}, p = S.prev || {};
+  const rows = [
+    ['Volume profile (today)', v.poc, v.vah, v.val, `HVN ${(v.hvn || []).slice(0, 4).map(x => x.toFixed(0)).join(', ') || '—'}`],
+    ['TPO (today)', t.poc, t.vah, t.val, `IB ${fmt(t.ib_low, 0)}–${fmt(t.ib_high, 0)}`],
+    [`Previous day ${p.day || ''}`, p.poc, p.vah, p.val, `H ${fmt(p.high, 0)} · L ${fmt(p.low, 0)} · C ${fmt(p.close, 0)}`],
+  ];
+  $('levels').querySelector('tbody').innerHTML = rows.map(r => `<tr><td style="text-align:left" class="mute">${r[0]}</td>
+    <td style="color:var(--acc)">${fmt(r[1], 0)}</td><td>${fmt(r[2], 0)}</td><td>${fmt(r[3], 0)}</td><td class="mute">${r[4]}</td></tr>`).join('');
+}
+
+function renderVP() {
+  const v = S.vp; if (!v?.rows?.length) { $('vp').innerHTML = '<span class="mute">Waiting for volume…</span>'; return; }
+  const mx = Math.max(...v.rows.map(r => r[1])) || 1, cur = S.header.fut, bin = Math.abs(v.rows[0][0] - (v.rows[1]?.[0] ?? 0)) || 5;
+  $('vp').innerHTML = v.rows.map(([p, q]) => {
+    const cls = [p === v.poc ? 'poc' : (p <= v.vah && p >= v.val ? 'va' : ''), cur >= p && cur < p + bin ? 'cur' : ''].join(' ');
+    return `<div class="${cls}"><span class="px">${p.toFixed(0)}</span><span class="b" style="width:${(70 * q / mx).toFixed(1)}%"></span><span class="mute">${q ? big(q) : ''}</span></div>`;
+  }).join('');
+  const el = $('vp').querySelector('.cur'); if (el && !$('vp').dataset.scrolled) { $('vp').scrollTop = el.offsetTop - 200; $('vp').dataset.scrolled = 1; }
+}
+
+function renderSignals() {
+  const sigs = S.signals || [];
+  if (!sigs.length) { $('signals').innerHTML = '<div class="mute">No setup yet. Signals are checked when each bar closes, between 09:30 and 14:45.</div>'; return; }
+  const ltpOf = sym => { for (const r of S.chain || []) for (const k of ['CE', 'PE']) if (r[k]?.symbol === sym) return r[k].ltp; return null; };
+  $('signals').innerHTML = sigs.map(s => {
+    const p = s.plan || {};
+    const now = p.symbol ? ltpOf(p.symbol) : null;
+    const plan = p.error ? `<div class="warn">${p.error}</div>` : !s.plan ? '' : `
+      <table><thead><tr><th></th><th>Entry</th><th>Stop</th><th>Target 1</th><th>Target 2</th></tr></thead><tbody>
+        <tr><td class="mute">Future</td><td>${fmt(p.fut_entry, 1)}</td><td class="dn">${fmt(p.fut_stop, 1)}</td><td class="up">${fmt(p.fut_t1, 1)}</td><td class="up">${fmt(p.fut_t2, 1)}</td></tr>
+        <tr><td class="mute">${p.symbol}</td><td><b>${fmt(p.entry_premium)}</b></td><td class="dn">${fmt(p.sl_premium)}</td><td class="up">${fmt(p.t1_premium)}</td><td class="up">${fmt(p.t2_premium)}</td></tr>
+        <tr><td class="mute">P&amp;L ₹</td><td></td><td class="dn">−${big(p.risk_rs)}</td><td class="up">+${big(p.reward_t1_rs)}</td><td class="up">+${big(p.reward_t2_rs)}</td></tr>
+        <tr><td class="mute">R:R</td><td></td><td></td><td>${p.rr_t1}</td><td>${p.rr_t2}</td></tr>
+      </tbody></table>
+      <div style="margin-top:4px"><b>${p.lots} lot${p.lots === 1 ? '' : 's'}</b> (${p.qty} qty) · capital ₹${big(p.capital_needed)} · risk budget ₹${big(p.risk_budget)}
+        · Δ ${p.delta} · IV ${p.iv}% · θ ${p.theta_day}/day ${now != null ? `· <b>LTP now ${fmt(now)}</b>` : ''}</div>
+      ${(p.warnings || []).map(w => `<div class="warn">⚠ ${w}</div>`).join('')}`;
+    return `<div class="sig ${s.direction}"><div class="hd"><b class="${s.direction === 'LONG' ? 'up' : 'dn'}">BUY ${p.strike || ''} ${s.option_type}</b>
+      <span>${s.setup}</span><span class="tag">score ${s.score}</span><span class="mute">${s.time}</span></div>
+      <ul>${s.reasons.map(r => `<li>${r}</li>`).join('')}</ul>${plan}</div>`;
+  }).join('');
+}
+
+document.querySelectorAll('#tfs button').forEach(b => b.onclick = () => post({timeframe: +b.dataset.tf}));
+$('save').onclick = () => post({capital: +$('capital').value, risk_pct: +$('riskpct').value});
+async function post(body) { await fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); }
+poll();
+</script>
+</body>
+</html>
