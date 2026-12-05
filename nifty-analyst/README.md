@@ -17,7 +17,7 @@ The server needs to run during market hours on one of these:
 | Option | Works on mobile data? | Setup |
 |---|---|---|
 | **A. Your PC or laptop at home** | Only on the same Wi-Fi | Easiest. The PC must stay on 09:00–15:30. |
-| **B. Small cloud server** (Mumbai region, ~₹400–800/month) | Yes, anywhere | Needs a domain for HTTPS. Best for real use. |
+| **B. Cloud server**, e.g. **Oracle Cloud Always Free** (₹0) | Yes, anywhere | Free DuckDNS domain + one setup script. Best for real use: **[step-by-step guide](deploy/oracle/README.md)** |
 
 Either way, set `ACCESS_PIN` in `.env`. The app refuses to open to the network
 without it, and asks for the PIN once per phone (remembered for 90 days).
@@ -29,9 +29,9 @@ python -m analyst --host 0.0.0.0        # then open http://<PC's Wi-Fi IP>:8000 
 Set the Kite redirect URL to `http://<PC's Wi-Fi IP>:8000/kite/callback`.
 Find the IP with `ipconfig` (Windows) or `ip addr` / `ifconfig` (Mac/Linux).
 
-**B. Cloud server**: run the app on the server behind a reverse proxy such as Caddy
-(`your-domain { reverse_proxy 127.0.0.1:8000 }` gives automatic HTTPS) and set the Kite
-redirect URL to `https://your-domain/kite/callback`.
+**B. Oracle Cloud (free)**: follow [deploy/oracle/README.md](deploy/oracle/README.md).
+`deploy/oracle/setup.sh` installs the app as a service behind Caddy (automatic HTTPS)
+on an Ubuntu VM. The same script works on any Ubuntu server.
 
 **Install on the phone**: open the address in Chrome (Android) or Safari (iPhone),
 then choose *Add to Home screen*. When a new signal fires while the app is open,

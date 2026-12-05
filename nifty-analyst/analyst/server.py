@@ -74,7 +74,28 @@ mgr = Manager()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     mgr.start()
+    threading.Thread(target=_daily_refresh, daemon=True).start()
     yield
+
+
+def _daily_refresh() -> None:
+    """Restart the feed every trading morning at 08:45 IST: picks up the new
+    weekly expiry, a fresh instrument list and that day's login."""
+    import time
+    from datetime import datetime, timedelta
+    from .config import IST
+    while True:
+        now = datetime.now(IST)
+        nxt = now.replace(hour=8, minute=45, second=0, microsecond=0)
+        if nxt <= now:
+            nxt += timedelta(days=1)
+        time.sleep((nxt - now).total_seconds())
+        if datetime.now(IST).weekday() < 5:
+            log.info("daily refresh")
+            try:
+                mgr.start()
+            except Exception:
+                log.exception("daily refresh failed")
 
 
 app = FastAPI(title="Nifty Analyst", lifespan=lifespan)
@@ -126,10 +147,11 @@ def pin_page():
 
 
 @app.post("/pin")
-async def pin_submit(pin: str = Form("")):
+async def pin_submit(request: Request, pin: str = Form("")):
     if settings.access_pin and hmac.compare_digest(pin.encode(), settings.access_pin.encode()):
         r = RedirectResponse("/", status_code=303)
-        r.set_cookie(COOKIE, _auth_value(), max_age=90 * 86400, httponly=True, samesite="lax")
+        r.set_cookie(COOKIE, _auth_value(), max_age=90 * 86400, httponly=True, samesite="lax",
+                     secure=request.url.scheme == "https")
         return r
     await asyncio.sleep(1.5)  # slow down guessing
     return HTMLResponse(PIN_PAGE % "Wrong PIN", status_code=401)
