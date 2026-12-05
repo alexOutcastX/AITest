@@ -43,6 +43,8 @@ def _i(name: str, default: int) -> int:
 class Settings:
     api_key: str = field(default_factory=lambda: os.environ.get("KITE_API_KEY", ""))
     api_secret: str = field(default_factory=lambda: os.environ.get("KITE_API_SECRET", ""))
+    # PIN that protects the dashboard when it is reachable from your phone/network.
+    access_pin: str = field(default_factory=lambda: os.environ.get("ACCESS_PIN", ""))
     mode: str = field(default_factory=lambda: os.environ.get("MODE", "demo").lower())
     demo_speed: float = field(default_factory=lambda: _f("DEMO_SPEED", 30))
 

@@ -1,16 +1,50 @@
 # Nifty Analyst
 
-A personal analysis dashboard for intraday Nifty option buying. It reads the
+A personal, phone-first analysis app for intraday Nifty option buying. It reads the
 Zerodha Kite Connect feed for the **Nifty future** and the **Nifty option chain**,
 runs S&R Power Channel, TPO and volume profile, and shows signals with a full
 risk plan. **It never places orders.** You place them yourself in the Kite app.
 
-![demo](docs/dashboard-demo.png)
+<img src="docs/phone-chain.png" width="300" alt="Option chain on a phone"> <img src="docs/phone-full.png" width="120" alt="Whole app on a phone">
 
-## Sections (top to bottom)
+## How it runs on your phone
 
-1. **Option chain**: ATM ±10 strikes of the nearest weekly expiry. Shows OI, OI change (vs the previous day's close), volume, IV, delta, change and LTP, plus PCR and max pain in the header.
-2. **Nifty future**: candles (1/3/5/15 min) with the S&R channel, own zones, POC/VAH/VAL and signal markers.
+Your phone can't hold the Kite connection itself, so a small Python server
+does that, and the phone opens it like an app (add it to the home screen).
+The server needs to run during market hours on one of these:
+
+| Option | Works on mobile data? | Setup |
+|---|---|---|
+| **A. Your PC or laptop at home** | Only on the same Wi-Fi | Easiest. The PC must stay on 09:00–15:30. |
+| **B. Small cloud server** (Mumbai region, ~₹400–800/month) | Yes, anywhere | Needs a domain for HTTPS. Best for real use. |
+
+Either way, set `ACCESS_PIN` in `.env`. The app refuses to open to the network
+without it, and asks for the PIN once per phone (remembered for 90 days).
+
+**A. Home PC**
+```bash
+python -m analyst --host 0.0.0.0        # then open http://<PC's Wi-Fi IP>:8000 on the phone
+```
+Set the Kite redirect URL to `http://<PC's Wi-Fi IP>:8000/kite/callback`.
+Find the IP with `ipconfig` (Windows) or `ip addr` / `ifconfig` (Mac/Linux).
+
+**B. Cloud server**: run the app on the server behind a reverse proxy such as Caddy
+(`your-domain { reverse_proxy 127.0.0.1:8000 }` gives automatic HTTPS) and set the Kite
+redirect URL to `https://your-domain/kite/callback`.
+
+**Install on the phone**: open the address in Chrome (Android) or Safari (iPhone),
+then choose *Add to Home screen*. When a new signal fires while the app is open,
+the phone vibrates (Android), beeps and shows a banner. Tap the screen once after
+opening to allow the sound.
+
+**Each morning**: open the app and tap **Login to Kite**. This works from the phone,
+because the login redirects back to your server.
+
+
+## Sections (top to bottom, with quick-jump buttons at the top)
+
+1. **Option chain**: ATM ±5/±10 strikes of the nearest weekly expiry. The CE and PE LTPs sit either side of the strike, with one switchable column per side (OI, OI change vs yesterday, volume, IV or delta). Tap a strike to see bid/ask, OI, IV and the Greeks. PCR and max pain are in the header.
+2. **Nifty future**: candles (1/3/5/15 min, touch for OHLC) with the S&R channel, own zones, POC/VAH/VAL and signal markers.
 3. **S&R Power Channel**: two versions side by side:
    * **ChartPrime copy**: rebuilt from the published description of *Support and Resistance Power Channel [ChartPrime]*. The Pine source wasn't available, so two details are assumptions: zone thickness = `CP_ZONE_ATR_MULT` × ATR(200), and buy/sell power counts bullish/bearish candles across the whole `CP_LENGTH` window. Paste the Pine source in and these can be matched exactly.
    * **Own version**: zones from clustered swing pivots, scored by touches, volume and recency. Buy/sell power is the share of volume that defended or broke each zone.
@@ -29,7 +63,8 @@ risk plan. **It never places orders.** You place them yourself in the Kite app.
 cd nifty-analyst
 pip install -r requirements.txt
 cp .env.example .env          # edit it
-python -m analyst             # open http://127.0.0.1:8000
+python -m analyst             # this computer only: http://127.0.0.1:8000
+python -m analyst --host 0.0.0.0   # reachable from your phone (needs ACCESS_PIN)
 ```
 
 * **Demo mode** (`MODE=demo`, the default) runs a synthetic market at `DEMO_SPEED`× speed, so you can try everything without API keys.
