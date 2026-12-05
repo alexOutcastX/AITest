@@ -101,8 +101,17 @@
            background:#1d2a22; border:1px solid var(--up); border-radius:12px; padding:12px 14px; font-size:15px; box-shadow:0 6px 24px #000a; }
   #alert.SHORT { background:#2c1d1d; border-color:var(--dn); }
   #alert .x { float:right; color:var(--mute); padding:0 4px; }
-  #login { display:none; margin:8px 0; text-align:center; }
-  #login a { display:inline-block; background:var(--acc); color:#111; padding:12px 20px; border-radius:10px; font-weight:600; text-decoration:none; }
+  #login { display:none; margin:8px 0; text-align:center; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 10px; }
+  .primary { display:inline-block; background:var(--acc); color:#111; padding:12px 20px; border-radius:10px; font-weight:600; text-decoration:none; border:0; font:inherit; font-weight:600; }
+  .pill { background:#1a2028; border:1px solid var(--line); color:var(--text); border-radius:12px; padding:2px 9px; font:inherit; font-size:11.5px; }
+  #sheet { position:fixed; inset:0; z-index:30; display:none; background:#000a; }
+  #sheet .card { position:absolute; left:0; right:0; bottom:0; background:var(--panel); border-radius:16px 16px 0 0; border-top:1px solid var(--line);
+                 padding:16px 16px calc(20px + env(safe-area-inset-bottom)); max-width:760px; margin:0 auto; }
+  #sheet h3 { margin:0 0 12px; font-size:15px; }
+  #sheet .seg { width:100%; } #sheet .seg button { flex:1; padding:10px; font-size:14px; }
+  #sheet .row { margin-top:14px; }
+  #sheet textarea { width:100%; height:70px; background:#0e1116; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:12px ui-monospace,monospace; }
+  .err { color:var(--dn); font-size:12.5px; }
 </style>
 </head>
 <body>
@@ -110,8 +119,8 @@
   <div class="quotes num">
     <div class="q"><span class="k">Nifty 50</span><b id="spot">—</b><small id="spotchg"></small></div>
     <div class="q"><span class="k" id="futsym">Future</span><b id="fut">—</b><small id="futchg"></small></div>
-    <div class="q" style="text-align:right"><span class="k"><span class="dot" id="dot"></span><span id="status">…</span></span>
-      <span id="clock" class="mute" style="font-size:12px"></span></div>
+    <div class="q" style="text-align:right"><button class="pill" id="brokerbtn"><span class="dot" id="dot"></span><span id="brokername">…</span> ▾</button>
+      <span class="k" id="status" style="margin-top:3px">…</span><span id="clock" class="mute" style="font-size:12px"></span></div>
   </div>
   <div class="meta num">
     <span>Basis <b id="basis">—</b></span><span>Exp <b id="expiry">—</b></span>
@@ -124,7 +133,10 @@
 </header>
 
 <main>
-  <div id="login"><a href="/login">Login to Kite</a><div class="note" style="margin-top:6px">Kite logins expire every morning</div></div>
+  <div id="login"><div id="loginmsg" style="margin-bottom:10px"></div>
+    <a class="primary" id="loginbtn" href="/login">Login</a>
+    <button class="primary" id="openpaste" style="display:none">Paste access token</button>
+    <div class="note" style="margin-top:8px">Broker logins expire every day</div></div>
 
   <section id="s-chain">
     <h2>Option chain <span class="sp"></span>
@@ -186,6 +198,19 @@
   </section>
 </main>
 
+<div id="sheet"><div class="card">
+  <h3>Data source</h3>
+  <div class="seg" id="brokers"></div>
+  <div class="row" id="sheetstatus"></div>
+  <div class="row" id="sheetlogin"><a class="primary" href="/login" id="sheetloginbtn">Login</a></div>
+  <div class="row" id="pastebox" style="display:none">
+    <div class="note" style="margin-bottom:6px">Dhan: web.dhan.co → My Profile → DhanHQ Trading APIs → generate an access token (valid 24 h) and paste it here.</div>
+    <textarea id="tokenin" placeholder="eyJ0eXAiOiJKV1Qi…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div style="display:flex;gap:8px;margin-top:8px;align-items:center"><button class="btn" id="tokensave">Use token</button><span class="err" id="tokenerr"></span></div>
+  </div>
+  <div class="row" style="display:flex;justify-content:space-between"><button class="btn" id="logout">Log out</button><button class="btn" id="sheetclose">Close</button></div>
+</div></div>
+
 <div id="alert"><span class="x" id="alertx">✕</span><div id="alerttxt"></div></div>
 
 <script>
@@ -210,10 +235,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S)
 function render() {
   $('status').textContent = S.status;
   $('dot').className = 'dot ' + (S.connected ? 'live' : (/error|disconn/.test(S.status) ? 'err' : ''));
-  $('login').style.display = S.status === 'login required' ? 'block' : 'none';
+  renderBroker();
   $('tfs').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.tf === S.settings.timeframe));
   if (!settingsLoaded) { $('capital').value = S.settings.capital; $('riskpct').value = S.settings.risk_pct; settingsLoaded = true; }
-  if (!S.header) return;
+  if (!S.header) { clearView(); return; }
   const h = S.header;
   $('spot').textContent = fmt(h.spot); $('spotchg').innerHTML = chg(h.spot_chg);
   $('fut').textContent = fmt(h.fut, 1); $('futchg').innerHTML = chg(h.fut_chg); $('futsym').textContent = h.fut_symbol;
@@ -221,6 +246,17 @@ function render() {
   $('pcr').textContent = fmt(h.pcr); $('maxpain').textContent = h.max_pain ?? '—'; $('lot').textContent = h.lot_size;
   $('clock').textContent = S.clock.slice(11);
   renderChain(); renderChart(); renderSR(); renderTPO(); renderLevels(); renderVP(); renderSignals();
+}
+
+function clearView() {
+  ['spot', 'fut', 'basis', 'expiry', 'pcr', 'maxpain', 'lot'].forEach(id => $(id).textContent = '—');
+  ['spotchg', 'futchg', 'clock'].forEach(id => $(id).textContent = '');
+  $('futsym').textContent = 'Future';
+  $('chain').innerHTML = '<tr><td colspan="5" class="mute" style="text-align:center">No data from this source yet</td></tr>';
+  const cv = $('chart'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  $('cp').innerHTML = ''; $('own').querySelector('tbody').innerHTML = ''; $('ownsig').textContent = '';
+  $('tpo').innerHTML = ''; $('vp').innerHTML = ''; $('levels').querySelector('tbody').innerHTML = ''; $('lvother').textContent = '';
+  $('signals').innerHTML = '';
 }
 
 /* ---------------- option chain ---------------- */
@@ -409,6 +445,47 @@ function renderSignals() {
       <details><summary>Why (${s.reasons.length})</summary><ul>${s.reasons.map(r => `<li>${r}</li>`).join('')}</ul></details></div>`;
   }).join('');
 }
+
+/* ---------------- broker switch & login ---------------- */
+function renderBroker() {
+  const b = S.broker; if (!b) return;
+  $('brokername').textContent = b.label;
+  const needLogin = S.status === 'login required';
+  $('login').style.display = needLogin || b.missing ? 'block' : 'none';
+  $('loginmsg').innerHTML = b.missing ? `<span class="warn">${b.missing}</span>` : `${b.label}: not logged in today`;
+  $('loginbtn').style.display = needLogin && b.can_redirect_login ? '' : 'none';
+  $('loginbtn').textContent = b.login_hint || 'Login';
+  $('openpaste').style.display = needLogin && b.can_paste_token ? '' : 'none';
+  if ($('sheet').style.display === 'block') renderSheet();
+}
+function renderSheet() {
+  const b = S.broker;
+  $('brokers').innerHTML = b.options.map(o => `<button data-b="${o.name}" class="${o.name === b.name ? 'on' : ''}">${o.label}</button>`).join('');
+  $('brokers').querySelectorAll('button').forEach(x => x.onclick = () => switchBroker(x.dataset.b));
+  $('sheetstatus').innerHTML = `<span class="dot ${S.connected ? 'live' : ''}"></span>${b.label} · ${S.status}` + (b.missing && b.missing !== S.status ? `<div class="warn" style="margin-top:4px">${b.missing}</div>` : '');
+  const needLogin = S.status === 'login required';
+  $('sheetlogin').style.display = b.name !== 'demo' && b.can_redirect_login && !b.missing ? '' : 'none';
+  $('sheetloginbtn').textContent = (needLogin ? '' : 'Re-') + (b.login_hint || 'Login');
+  $('pastebox').style.display = b.can_paste_token && !b.missing ? '' : 'none';
+  $('logout').style.display = b.name === 'demo' ? 'none' : '';
+}
+async function switchBroker(name) {
+  if (name === S.broker.name) return;
+  $('sheetstatus').textContent = 'Switching…';
+  const r = await fetch('/api/broker', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({broker: name})});
+  const d = await r.json(); S.broker = d.broker; settingsLoaded = false; seenSig = null; renderSheet();
+}
+$('brokerbtn').onclick = () => { if (!S?.broker) return; $('sheet').style.display = 'block'; renderSheet(); };
+$('sheetclose').onclick = () => $('sheet').style.display = 'none';
+$('sheet').onclick = e => { if (e.target.id === 'sheet') $('sheet').style.display = 'none'; };
+$('openpaste').onclick = () => { $('sheet').style.display = 'block'; renderSheet(); $('tokenin').focus(); };
+$('tokensave').onclick = async () => {
+  $('tokenerr').textContent = 'Checking…';
+  const r = await fetch('/api/broker/token', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token: $('tokenin').value})});
+  if (r.ok) { $('tokenerr').textContent = ''; $('tokenin').value = ''; $('sheet').style.display = 'none'; }
+  else { const d = await r.json().catch(() => ({})); $('tokenerr').textContent = d.detail || 'Token rejected'; }
+};
+$('logout').onclick = async () => { await fetch('/api/logout', {method: 'POST'}); };
 
 /* new-signal alert: banner + vibration + beep */
 let audio = null;

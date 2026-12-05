@@ -5,3 +5,4 @@ numpy>=1.26
 pandas>=2.1
 pytest>=8
 python-multipart>=0.0.9
+websocket-client>=1.7

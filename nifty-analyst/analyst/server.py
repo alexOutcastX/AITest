@@ -1,4 +1,4 @@
-"""FastAPI server: dashboard, snapshot API, Kite login flow."""
+"""FastAPI server: dashboard, snapshot API, broker switching and login flows."""
 from __future__ import annotations
 
 import asyncio
@@ -6,43 +6,74 @@ import hashlib
 import hmac
 import logging
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
+from .brokers import BROKERS, current_broker, save_broker
+from .brokers.base import clear_token, save_token
 from .config import DATA_DIR, settings
-from .feeds import DemoFeed, KiteFeed, load_saved_token, save_token
 from .state import MarketState
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+log = logging.getLogger("server")
 STATIC = Path(__file__).parent / "static"
 
-state = MarketState(settings, record=settings.mode == "live")
-feed = None
+
+class Manager:
+    """Owns the current broker feed and market state; swaps them on a broker switch."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.broker = current_broker()
+        self.state = MarketState(settings)
+        self.feed = None
+
+    def start(self, broker: str | None = None, token: str | None = None) -> None:
+        with self.lock:
+            if self.feed:
+                self.feed.stop()
+                self.feed = None
+            self.broker = broker or self.broker
+            self.state = MarketState(settings, record=self.broker != "demo")
+            cls = BROKERS[self.broker]
+            if self.broker == "demo":
+                self.feed = cls(settings, self.state)
+                self.feed.start()
+                return
+            missing = cls.missing_config(settings)
+            if missing:
+                self.state.status = missing
+                return
+            token = token or cls.saved_token(settings)
+            if not token:
+                self.state.status = "login required"
+                return
+            self.feed = cls(settings, self.state, token)
+            self.feed.start()
+
+    def info(self) -> dict:
+        cls = BROKERS[self.broker]
+        return {
+            "name": self.broker, "label": cls.label,
+            "options": [{"name": n, "label": c.label} for n, c in BROKERS.items()],
+            "login_hint": cls.login_hint(),
+            "missing": cls.missing_config(settings) if self.broker != "demo" else None,
+            # Dhan: the API key login needs key+secret; otherwise paste a token
+            "can_redirect_login": self.broker == "zerodha" or bool(settings.dhan_api_key and settings.dhan_api_secret),
+            "can_paste_token": self.broker == "dhan",
+        }
 
 
-def start_feed(token: str | None = None) -> None:
-    global feed
-    if settings.mode == "demo":
-        feed = DemoFeed(settings, state)
-        feed.start()
-        return
-    if not settings.api_key or not settings.api_secret:
-        state.status = "set KITE_API_KEY and KITE_API_SECRET in .env"
-        return
-    token = token or load_saved_token(settings.api_key)
-    if not token:
-        state.status = "login required"
-        return
-    feed = KiteFeed(settings, state, token)
-    feed.start()
+mgr = Manager()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    start_feed()
+    mgr.start()
     yield
 
 
@@ -127,7 +158,47 @@ def sw():
 
 @app.get("/api/snapshot")
 def snapshot():
-    return JSONResponse(state.snapshot())
+    snap = mgr.state.snapshot()
+    snap["broker"] = mgr.info()
+    return JSONResponse(snap)
+
+
+@app.post("/api/broker")
+async def switch_broker(req: Request):
+    body = await req.json()
+    name = body.get("broker", "")
+    if name not in BROKERS:
+        raise HTTPException(400, f"unknown broker {name}")
+    save_broker(name)
+    await asyncio.to_thread(mgr.start, name)
+    return {"ok": True, "broker": mgr.info()}
+
+
+@app.post("/api/broker/token")
+async def paste_token(req: Request):
+    """Dhan: use an access token generated on web.dhan.co (valid 24 hours)."""
+    if mgr.broker != "dhan":
+        raise HTTPException(400, "Token paste is for Dhan")
+    token = ((await req.json()).get("token") or "").strip()
+    if len(token) < 20:
+        raise HTTPException(400, "That doesn't look like a Dhan access token")
+    from .brokers.dhan import check_token
+    try:
+        await asyncio.to_thread(check_token, settings, token)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+    from datetime import datetime, timedelta
+    from .config import IST
+    save_token("dhan", settings.dhan_client_id, token, datetime.now(IST) + timedelta(hours=23, minutes=50))
+    await asyncio.to_thread(mgr.start, "dhan", token)
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+async def logout():
+    clear_token(mgr.broker)
+    await asyncio.to_thread(mgr.start)
+    return {"ok": True}
 
 
 @app.post("/api/settings")
@@ -142,18 +213,23 @@ async def update_settings(req: Request):
         tf_changed = int(body["timeframe"]) != settings.timeframe_min
         settings.timeframe_min = int(body["timeframe"])
     if tf_changed:
-        state.reset_signals()
+        mgr.state.reset_signals()
     else:
-        state.replan()
+        mgr.state.replan()
     return {"ok": True}
 
 
 @app.get("/login")
 def login():
-    if settings.mode != "live":
-        raise HTTPException(400, "MODE=demo; set MODE=live in .env to use Kite")
-    from kiteconnect import KiteConnect
-    return RedirectResponse(KiteConnect(api_key=settings.api_key).login_url())
+    if mgr.broker == "zerodha":
+        from kiteconnect import KiteConnect
+        return RedirectResponse(KiteConnect(api_key=settings.api_key).login_url())
+    if mgr.broker == "dhan":
+        if not (settings.dhan_api_key and settings.dhan_api_secret):
+            raise HTTPException(400, "Set DHAN_API_KEY and DHAN_API_SECRET, or paste an access token in the app")
+        from .brokers.dhan import consent_login_url
+        return RedirectResponse(consent_login_url(settings))
+    raise HTTPException(400, "Demo mode needs no login")
 
 
 @app.get("/kite/callback")
@@ -163,7 +239,17 @@ def kite_callback(request_token: str = "", status: str = ""):
     from kiteconnect import KiteConnect
     kite = KiteConnect(api_key=settings.api_key)
     data = kite.generate_session(request_token, api_secret=settings.api_secret)
-    save_token(settings.api_key, data["access_token"])
-    if feed is None:
-        start_feed(data["access_token"])
+    save_token("zerodha", settings.api_key, data["access_token"])
+    mgr.start("zerodha", data["access_token"])
+    return RedirectResponse("/")
+
+
+@app.get("/dhan/callback")
+def dhan_callback(tokenId: str = ""):
+    if not tokenId:
+        raise HTTPException(400, "Dhan login failed: no tokenId in redirect")
+    from .brokers.dhan import consume_consent
+    token, expires = consume_consent(settings, tokenId)
+    save_token("dhan", settings.dhan_client_id, token, expires)
+    mgr.start("dhan", token)
     return RedirectResponse("/")

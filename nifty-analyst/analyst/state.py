@@ -188,7 +188,7 @@ class MarketState:
     def snapshot(self) -> dict:
         with self.lock:
             u = self.universe
-            out: dict = {"mode": self.s.mode, "status": self.status, "connected": self.connected,
+            out: dict = {"status": self.status, "connected": self.connected,
                          "settings": {"capital": self.s.capital, "risk_pct": self.s.risk_pct,
                                       "timeframe": self.s.timeframe_min}}
             if not u or not self.builder.candles:

@@ -1,7 +1,8 @@
 # Nifty Analyst
 
-A personal, phone-first analysis app for intraday Nifty option buying. It reads the
-Zerodha Kite Connect feed for the **Nifty future** and the **Nifty option chain**,
+A personal, phone-first analysis app for intraday Nifty option buying. It reads
+**Zerodha (Kite Connect)** or **Dhan (DhanHQ v2)** market data for the **Nifty future**
+and the **Nifty option chain**,
 runs S&R Power Channel, TPO and volume profile, and shows signals with a full
 risk plan. **It never places orders.** You place them yourself in the Kite app.
 
@@ -41,6 +42,23 @@ opening to allow the sound.
 because the login redirects back to your server.
 
 
+## Brokers: Zerodha or Dhan
+
+Tap the broker button at the top right to switch between **Demo**, **Zerodha** and
+**Dhan**. The choice is remembered. Both brokers need their paid market-data plan
+for the live feed.
+
+| | Zerodha (Kite Connect) | Dhan (DhanHQ v2) |
+|---|---|---|
+| `.env` | `KITE_API_KEY`, `KITE_API_SECRET` | `DHAN_CLIENT_ID`, plus either `DHAN_API_KEY` + `DHAN_API_SECRET`, or a token |
+| Daily login | **Login to Kite** button | **Login to Dhan** button (API key), or **Paste access token** (generated on web.dhan.co, valid 24 h) |
+| Redirect URL to register | `<app address>/kite/callback` | `<app address>/dhan/callback` (API key login only) |
+| Previous-day OI for ΔOI | fetched per strike at startup | sent in Dhan's feed |
+
+The Dhan connection follows Dhan's official Python SDK (v2.3): the binary feed on
+`wss://api-feed.dhan.co`, `/v2/charts/intraday` and the scrip master CSV. It is
+tested against a simulated Dhan server, not yet against a live Dhan account.
+
 ## Sections (top to bottom, with quick-jump buttons at the top)
 
 1. **Option chain**: ATM ±5/±10 strikes of the nearest weekly expiry. The CE and PE LTPs sit either side of the strike, with one switchable column per side (OI, OI change vs yesterday, volume, IV or delta). Tap a strike to see bid/ask, OI, IV and the Greeks. PCR and max pain are in the header.
@@ -67,18 +85,17 @@ python -m analyst             # this computer only: http://127.0.0.1:8000
 python -m analyst --host 0.0.0.0   # reachable from your phone (needs ACCESS_PIN)
 ```
 
-* **Demo mode** (`MODE=demo`, the default) runs a synthetic market at `DEMO_SPEED`× speed, so you can try everything without API keys.
-* **Live mode**:
-  1. Create an app at <https://developers.kite.trade> (the Kite Connect plan includes market data). Set its redirect URL to `http://127.0.0.1:8000/kite/callback`.
-  2. Put `KITE_API_KEY` and `KITE_API_SECRET` in `.env` and set `MODE=live`.
-  3. Start the app and click **Login to Kite**. Kite tokens expire around 06:00 each day, so you log in once each morning; the token is cached in `data/session.json`.
+* **Demo** (the default) runs a synthetic market at `DEMO_SPEED`× speed, so you can try everything without API keys.
+* **Zerodha**: create an app at <https://developers.kite.trade> (the Kite Connect plan includes market data), put the key and secret in `.env`, pick Zerodha in the app and tap **Login to Kite**.
+* **Dhan**: put `DHAN_CLIENT_ID` in `.env` (plus the API key and secret if you want the login button), pick Dhan in the app, then log in or paste a token.
 
-Live mode also records the future's 1-minute candles to `data/candles/` each day, so you build up your own history for testing.
+Tokens are cached in `data/session_<broker>.json` until they expire. A live broker also records the future's 1-minute candles to `data/candles/` each day, so you build up your own history for testing.
 
 ## Accuracy test
 
 ```bash
-python -m analyst.backtest --source kite --days 45   # needs today's login
+python -m analyst.backtest --source kite --days 45   # needs today's Zerodha login
+python -m analyst.backtest --source dhan --days 30   # needs today's Dhan login
 python -m analyst.backtest --source csv              # your recorded candles
 python -m analyst.backtest --source demo             # synthetic, smoke test only
 ```

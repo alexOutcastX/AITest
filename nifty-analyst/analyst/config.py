@@ -45,7 +45,13 @@ class Settings:
     api_secret: str = field(default_factory=lambda: os.environ.get("KITE_API_SECRET", ""))
     # PIN that protects the dashboard when it is reachable from your phone/network.
     access_pin: str = field(default_factory=lambda: os.environ.get("ACCESS_PIN", ""))
-    mode: str = field(default_factory=lambda: os.environ.get("MODE", "demo").lower())
+    # demo | zerodha | dhan (can be switched in the app). MODE=live is the old name for zerodha.
+    broker: str = field(default_factory=lambda: (os.environ.get("BROKER") or
+                        ("zerodha" if os.environ.get("MODE", "").lower() == "live" else "demo")).lower())
+    dhan_client_id: str = field(default_factory=lambda: os.environ.get("DHAN_CLIENT_ID", ""))
+    dhan_api_key: str = field(default_factory=lambda: os.environ.get("DHAN_API_KEY", ""))
+    dhan_api_secret: str = field(default_factory=lambda: os.environ.get("DHAN_API_SECRET", ""))
+    dhan_access_token: str = field(default_factory=lambda: os.environ.get("DHAN_ACCESS_TOKEN", ""))
     demo_speed: float = field(default_factory=lambda: _f("DEMO_SPEED", 30))
 
     capital: float = field(default_factory=lambda: _f("CAPITAL", 200000))

@@ -1,6 +1,7 @@
 """Accuracy test for the S&R Power Channel versions and the full signal engine.
 
     python -m analyst.backtest --source kite --days 45      # needs today's Kite login
+    python -m analyst.backtest --source dhan --days 30      # needs today's Dhan login
     python -m analyst.backtest --source csv                 # candles recorded by the app (data/candles)
     python -m analyst.backtest --source demo                # synthetic data, smoke test only
 
@@ -44,11 +45,11 @@ def load_csv_dir(path: Path) -> list[Candle]:
 
 def load_kite(days: int) -> list[Candle]:
     from kiteconnect import KiteConnect
-    from .feeds import load_saved_token, _aware
+    from .brokers.kite import KiteFeed, _aware
     from .instruments import from_kite_dump
-    tok = load_saved_token(settings.api_key)
+    tok = KiteFeed.saved_token(settings)
     if not tok:
-        raise SystemExit("No valid Kite session today. Start the app with MODE=live and log in first.")
+        raise SystemExit("No valid Kite session today. Pick Zerodha in the app and log in first.")
     kite = KiteConnect(api_key=settings.api_key)
     kite.set_access_token(tok)
     u = from_kite_dump(kite.instruments("NFO"))
@@ -64,8 +65,20 @@ def load_kite(days: int) -> list[Candle]:
     return out
 
 
+def load_dhan(days: int) -> list[Candle]:
+    from .brokers.dhan import DhanFeed, load_nifty_master, universe_from_master
+    from .state import MarketState
+    tok = DhanFeed.saved_token(settings)
+    if not tok:
+        raise SystemExit("No valid Dhan session. Pick Dhan in the app and log in first.")
+    u = universe_from_master(load_nifty_master())
+    out = DhanFeed(settings, MarketState(settings), tok)._history(u.fut.token, days)
+    print(f"Loaded {len(out)} 1-minute bars of {u.fut.symbol}")
+    return out
+
+
 def load_demo(days: int) -> list[Candle]:
-    from .feeds import DemoFeed
+    from .brokers.demo import DemoFeed
     from .state import MarketState
     f = DemoFeed(settings, MarketState(settings), seed=11)
     return f._history(days)
@@ -251,7 +264,7 @@ def run(candles_1m: list[Candle], tf_min: int, horizon: int) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--source", choices=["kite", "csv", "demo"], default="csv")
+    ap.add_argument("--source", choices=["kite", "dhan", "csv", "demo"], default="csv")
     ap.add_argument("--path", default=str(DATA_DIR / "candles"))
     ap.add_argument("--days", type=int, default=45)
     ap.add_argument("--tf", type=int, default=settings.timeframe_min)
@@ -259,6 +272,8 @@ def main() -> None:
     a = ap.parse_args()
     if a.source == "kite":
         candles = load_kite(a.days)
+    elif a.source == "dhan":
+        candles = load_dhan(a.days)
     elif a.source == "csv":
         candles = load_csv_dir(Path(a.path))
     else:
